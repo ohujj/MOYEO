@@ -35,6 +35,9 @@ without leaking internal exception information.
 - Define domain error codes only after the related domain policy is documented.
 - Current common error handling is temporary until domain-specific errors are
   defined.
+- Malformed multipart bodies return `400 COMMON_MALFORMED_REQUEST`. Upload
+  size limit violations return `413 COMMON_PAYLOAD_TOO_LARGE`. Unexpected
+  server-side multipart I/O failures return `500 COMMON_INTERNAL_SERVER_ERROR`.
 
 ## Swagger/OpenAPI Documentation
 

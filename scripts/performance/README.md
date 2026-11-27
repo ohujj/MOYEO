@@ -1,10 +1,10 @@
 # Route benchmark scripts
 
-These scripts benchmark the existing place-view API against the deployed dev server. They do not add an application API and do not send the Kakao REST API key from the client.
+These scripts benchmark the existing place-view API on a separate development environment. The setup script creates meetings and submits participation data on the configured target.
 
 ## Safety rules
 
-- Run only against the development server, never production.
+- Use a separate development target and test account. `https://api.moyeo.app` and its legacy hostnames point to the live service.
 - Set `MOYEO_BENCHMARK_BASE_URL` and `MOYEO_BENCHMARK_HOST_TOKEN` in the local shell. Do not put values in a script, CSV, or commit.
 - The preparation script sets every participant to `CAR`. Kakao automobile directions therefore have no walking fallback.
 - A prepared meeting must be used for exactly one place-view request because a successful result is cached as a snapshot.
@@ -12,7 +12,7 @@ These scripts benchmark the existing place-view API against the deployed dev ser
 
 ## Baseline workflow
 
-1. Start server monitoring on the dev instance and stop it with `Ctrl+C` after the client run.
+1. Start server monitoring on the benchmark target and stop it with `Ctrl+C` after the client run.
 
    ```bash
    ./collect-route-benchmark-stats.sh 1 server-stats.csv
@@ -21,8 +21,8 @@ These scripts benchmark the existing place-view API against the deployed dev ser
 2. Set local-only client configuration.
 
    ```powershell
-   $env:MOYEO_BENCHMARK_BASE_URL = 'https://api.moyeo.app'
-   $env:MOYEO_BENCHMARK_HOST_TOKEN = 'dev access token'
+   $env:MOYEO_BENCHMARK_BASE_URL = '<development API base URL>'
+   $env:MOYEO_BENCHMARK_HOST_TOKEN = '<development test account access token>'
    ```
 
 3. Prepare fresh meetings, then issue exactly one request per prepared meeting.

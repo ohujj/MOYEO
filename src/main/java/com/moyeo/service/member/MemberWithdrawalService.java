@@ -49,6 +49,7 @@ public class MemberWithdrawalService {
     private final KakaoUnlinkTaskRepository kakaoUnlinkTaskRepository;
     private final List<MemberWithdrawalSocialAccountExemption> socialAccountExemptions;
     private final RefreshTokenService refreshTokenService;
+    private final MemberProfileImageCleanupProcessor profileImageCleanup;
 
     public MemberWithdrawalService(
             UserRepository userRepository,
@@ -66,7 +67,8 @@ public class MemberWithdrawalService {
             AppleRevokeTaskRepository appleRevokeTaskRepository,
             KakaoUnlinkTaskRepository kakaoUnlinkTaskRepository,
             List<MemberWithdrawalSocialAccountExemption> socialAccountExemptions,
-            RefreshTokenService refreshTokenService
+            RefreshTokenService refreshTokenService,
+            MemberProfileImageCleanupProcessor profileImageCleanup
     ) {
         this.userRepository = userRepository;
         this.socialAccountRepository = socialAccountRepository;
@@ -84,6 +86,7 @@ public class MemberWithdrawalService {
         this.kakaoUnlinkTaskRepository = kakaoUnlinkTaskRepository;
         this.socialAccountExemptions = socialAccountExemptions;
         this.refreshTokenService = refreshTokenService;
+        this.profileImageCleanup = profileImageCleanup;
     }
 
     @Transactional
@@ -98,6 +101,7 @@ public class MemberWithdrawalService {
                 .distinct()
                 .toList();
         List<Long> coverCleanupTaskIds = createCoverCleanupTasks(coverImageKeys);
+        Long profileImageCleanupTaskId = profileImageCleanup.createDeletionTask(user.getProfileImageKey());
 
         deleteHostedMeetings(hostedMeetings);
         deleteMemberParticipations(userId);
@@ -117,7 +121,7 @@ public class MemberWithdrawalService {
                 task = new WithdrawalTask(AuthProvider.APPLE, id);
             }
         }
-        return new WithdrawalResult(task, coverCleanupTaskIds);
+        return new WithdrawalResult(task, coverCleanupTaskIds, profileImageCleanupTaskId);
     }
 
     private SocialDisconnectTarget resolveDisconnectTarget(User user) {
@@ -227,7 +231,7 @@ public class MemberWithdrawalService {
         return tasks.stream().map(MeetingCoverCleanupTask::getId).toList();
     }
 
-    public record WithdrawalResult(WithdrawalTask socialTask, List<Long> coverCleanupTaskIds) {}
+    public record WithdrawalResult(WithdrawalTask socialTask, List<Long> coverCleanupTaskIds, Long profileImageCleanupTaskId) {}
 
     public record WithdrawalTask(AuthProvider provider, Long taskId) {}
 

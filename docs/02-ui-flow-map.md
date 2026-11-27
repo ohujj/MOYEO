@@ -34,7 +34,7 @@ Social entry / invite link
 | Invite entry and authentication | `INV-01`, `ACC-01` | Read invitation, choose member or web-guest path, social-login return, meeting-scoped nickname/password entry | `GET /api/meetings/invitations/{inviteCode}`, social routes above, `POST /api/meetings/invitations/{inviteCode}/guests/entry` |
 | Invite participation input | `INV-02`, `INV-02-A`, `INV-03`, `INV-04` | Submit date/date-time availability and/or departure snapshot, then see join completion | `POST /api/meetings/invitations/{inviteCode}/members` or `/guests` |
 | Planning and confirmation | `HOME-01` meeting-planning variants | Read participant status, schedules and places; the host selects the final schedule/place | `GET /api/meetings/invitations/{inviteCode}/view`, `/view/schedules`, `/view/places`, then `POST /api/meetings/{meetingId}/schedule-confirmation` and `/place-confirmation` |
-| My Page and member settings | `HOME-01-A`, `HOME-01-AA` variants | Default nickname, profile color, saved departure places, account withdrawal | `GET /api/users/me`, `PATCH /api/users/me/nickname`, `PATCH /api/users/me/profile-color`, `/api/me/places`, `DELETE /api/users/me` |
+| My Page and member settings | `HOME-01-A`, `HOME-01-AA` variants | Default nickname, profile color, own profile photo, saved departure places, account withdrawal | `GET /api/users/me`, `PATCH /api/users/me/nickname`, `PATCH /api/users/me/profile-color`, `GET` and `PUT /api/users/me/profile-image`, `/api/me/places`, `DELETE /api/users/me` |
 
 ## Conditional routing rules
 

@@ -14,6 +14,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByIdAndDeletedAtIsNull(Long id);
 
+    boolean existsByProfileImageKey(String profileImageKey);
+
+    @Query("""
+            select user.profileImageKey as profileImageKey, user.nickname as nickname
+              from User user
+             where user.id = :userId
+               and user.deletedAt is null
+            """)
+    Optional<ProfileImageState> findActiveProfileImageState(@Param("userId") Long userId);
+
+    interface ProfileImageState {
+        String getProfileImageKey();
+        String getNickname();
+    }
+
     Optional<User> findFirstByNicknameAndDeletedAtIsNullOrderByIdAsc(String nickname);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -142,10 +142,21 @@ entry.
   saved departure-place list for the My Page screen. It duplicates the same
   saved-place data available from `GET /api/me/places`; feedback history is not
   included.
-- Authentication and current-user responses expose the profile as
-  `{ "type": "COLOR", "color": "..." }`. Image uploads are not supported in
-  the current MVP; a future image profile may extend this object without
-  changing the color profile contract.
+- Authentication and current-user responses continue to expose the color profile
+  as `{ "type": "COLOR", "color": "..." }`.
+- A member with completed onboarding may set their own single profile photo
+  with `PUT /api/users/me/profile-image`. The multipart request contains exactly
+  one `image` file. Initial registration and replacement both return `204`
+  after the database commits the new reference.
+- `GET /api/users/me/profile-image` returns the authenticated member's photo as
+  JPEG with `Cache-Control: private, no-store`. A missing photo returns `404
+  MEMBER_PROFILE_IMAGE_NOT_FOUND`; a storage failure returns `503
+  MEMBER_PROFILE_IMAGE_UNAVAILABLE`. Both operations resolve the member from
+  the Bearer token. The client can fetch the photo again after saving or after
+  an upload whose outcome is uncertain.
+- Initial upload limits reuse the server's existing image processing budget:
+  JPEG or PNG input, 10 MiB, 8,000 pixels per side, and 13,000,000 pixels total.
+  The server stores a resized JPEG derivative and discards the original.
 
 ## Access JWT
 
@@ -317,6 +328,10 @@ AUTH-005: An authenticated service user may withdraw through
   deleting a hosted meeting. Attempt S3 deletion immediately after commit and
   retain failed tasks for scheduled retry so a transient failure or process
   restart does not lose the cleanup target.
+- Clear the member's profile photo reference and record its object deletion in
+  the same withdrawal transaction. Photo replacement uses the same active-user
+  row lock. Attempt deletion after commit and retry remaining photo cleanup
+  asynchronously. The existing withdrawal response tracks social cleanup.
 - In meetings hosted by other users, hard-delete every participant row linked to
   the withdrawing user, including schedule availability and the departure
   snapshot stored on that row. The user no longer appears in participant lists,

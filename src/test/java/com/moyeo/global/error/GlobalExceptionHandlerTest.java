@@ -1,5 +1,7 @@
 package com.moyeo.global.error;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.servlet.http.Part;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -7,8 +9,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,10 +28,19 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.MultipartResolver;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -29,7 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.servlet.multipart.max-file-size=1KB", "spring.servlet.multipart.max-request-size=2KB"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("local")
 @Import(GlobalExceptionHandlerTest.ErrorTestController.class)
@@ -39,6 +60,15 @@ class GlobalExceptionHandlerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private TestRestTemplate http;
+
+    @Autowired
+    private MultipartResolver multipartResolver;
+
+    @Autowired
+    private GlobalExceptionHandler exceptionHandler;
 
     @Test
     void returnsAllValidationErrorsWithoutRejectedValues() throws Exception {
@@ -83,6 +113,99 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("COMMON_MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void rejectsMultipartWithoutABoundary() {
+        assertMultipartProblem(multipartPut("multipart/form-data", "missing boundary"),
+                HttpStatus.BAD_REQUEST, "COMMON_MALFORMED_REQUEST");
+    }
+
+    @Test
+    void rejectsMultipartWithoutAClosingBoundary() {
+        assertMultipartProblem(multipartPut("multipart/form-data; boundary=test", filePart("incomplete")),
+                HttpStatus.BAD_REQUEST, "COMMON_MALFORMED_REQUEST");
+    }
+
+    @Test
+    void rejectsNestedMultipartWithoutABoundary() {
+        String body = "--test\r\nContent-Disposition: form-data; name=\"image\"\r\n"
+                + "Content-Type: multipart/mixed\r\n\r\nunused\r\n--test--\r\n";
+        assertMultipartProblem(multipartPut("multipart/form-data; boundary=test", body),
+                HttpStatus.BAD_REQUEST, "COMMON_MALFORMED_REQUEST");
+    }
+
+    @Test
+    void rejectsNestedBoundaryFailureEvenWhenTheParserExceptionHasNoStackTrace() {
+        var request = new MockHttpServletRequest("PUT", "/api/users/me/profile-image") {
+            @Override
+            public Collection<Part> getParts() {
+                throw stacklessNullPointer();
+            }
+        };
+        var failure = assertThrows(MultipartException.class, () -> multipartResolver.resolveMultipart(request));
+        var response = exceptionHandler.handleMultipartException(failure, new ServletWebRequest(request));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isInstanceOfSatisfying(ProblemDetail.class,
+                problem -> assertThat(problem.getProperties()).containsEntry("code", "COMMON_MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void rejectsMultipartWithAnOversizedBoundary() {
+        assertMultipartProblem(multipartPut("multipart/form-data; boundary=" + "a".repeat(5000), "invalid boundary"),
+                HttpStatus.BAD_REQUEST, "COMMON_MALFORMED_REQUEST");
+    }
+
+    @Test
+    void preservesTheUploadSizeError() {
+        assertMultipartProblem(multipartPut("multipart/form-data; boundary=test", filePart("x".repeat(1025)) + "\r\n--test--\r\n"),
+                HttpStatus.PAYLOAD_TOO_LARGE, "COMMON_PAYLOAD_TOO_LARGE");
+    }
+
+    @Test
+    void passesWellFormedMultipartToAuthentication() {
+        assertMultipartProblem(multipartPut("multipart/form-data; boundary=test", filePart("photo") + "\r\n--test--\r\n"),
+                HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED");
+    }
+
+    @Test
+    void preservesServerSideMultipartIoFailures() throws Exception {
+        mockMvc.perform(get("/test/errors/multipart-io"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("COMMON_INTERNAL_SERVER_ERROR"));
+    }
+
+    @Test
+    void leavesUnrelatedMultipartNullPointersAsServerErrors() throws Exception {
+        mockMvc.perform(get("/test/errors/multipart-unexpected"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("COMMON_INTERNAL_SERVER_ERROR"));
+    }
+
+    private static NullPointerException stacklessNullPointer() {
+        var exception = new NullPointerException();
+        exception.setStackTrace(new StackTraceElement[0]);
+        return exception;
+    }
+
+    private ResponseEntity<JsonNode> multipartPut(String contentType, String body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.CONTENT_TYPE, contentType);
+        return http.exchange("/api/users/me/profile-image", HttpMethod.PUT,
+                new HttpEntity<>(body.getBytes(StandardCharsets.UTF_8), headers), JsonNode.class);
+    }
+
+    private static String filePart(String content) {
+        return "--test\r\nContent-Disposition: form-data; name=\"image\"; filename=\"photo.jpg\"\r\n"
+                + "Content-Type: image/jpeg\r\n\r\n" + content;
+    }
+
+    private static void assertMultipartProblem(ResponseEntity<JsonNode> response, HttpStatus status, String code) {
+        assertThat(response.getStatusCode()).isEqualTo(status);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().path("code").asText()).isEqualTo(code);
     }
 
     @Test
@@ -214,6 +337,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/unexpected")
         void unexpected() {
             throw new IllegalStateException("secret-internal-message");
+        }
+
+        @GetMapping("/multipart-io")
+        void multipartIo() {
+            throw new MultipartException("failed to read upload", new IOException("temporary storage unavailable"));
+        }
+
+        @GetMapping("/multipart-unexpected")
+        void multipartUnexpected() {
+            throw new MultipartException("unexpected upload error", stacklessNullPointer());
         }
     }
 

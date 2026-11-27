@@ -929,8 +929,9 @@ public class MeetingController {
             @ApiResponse(responseCode = "201", description = "모임 생성 성공. 수신한 커버 사진 처리에 실패해도 모임은 유지하며 사진 없이 사용합니다."),
             @ApiResponse(
                     responseCode = "400",
-                    description = "request JSON 형식 검증 실패 또는 선택한 모임 플로우와 방장 참여 입력의 불일치",
+                    description = "잘못된 멀티파트 본문, request JSON 형식 검증 실패 또는 선택한 모임 플로우와 방장 참여 입력의 불일치",
                     content = @Content(examples = {
+                            @ExampleObject(name = "잘못된 멀티파트 본문", value = "{\"code\":\"COMMON_MALFORMED_REQUEST\",\"status\":400}"),
                             @ExampleObject(
                                     name = "요청 형식 검증 실패",
                                     value = """
@@ -983,9 +984,13 @@ public class MeetingController {
     @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "커버 사진 교체 성공"),
+            @ApiResponse(responseCode = "400", description = "잘못된 멀티파트 본문 또는 커버 사진 누락",
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, examples = @ExampleObject(
+                            name = "잘못된 멀티파트 본문", value = "{\"code\":\"COMMON_MALFORMED_REQUEST\",\"status\":400}"))),
             @ApiResponse(responseCode = "413", description = "커버 파일 10MB, 원본 이미지 13MP 또는 한 변 8,000px 제한 초과"),
-            @ApiResponse(responseCode = "415", description = "JPEG 또는 PNG가 아닌 커버 파일"),
+            @ApiResponse(responseCode = "415", description = "지원하지 않는 형식 또는 손상된 커버 파일"),
             @ApiResponse(responseCode = "403", description = "방장 권한 없음"),
+            @ApiResponse(responseCode = "500", description = "서버의 커버 파일 읽기·변환 또는 저장 실패"),
             @ApiResponse(responseCode = "503", description = "커버 이미지 저장소 일시 이용 불가")
     })
     public MeetingCoverResponse replaceCoverImage(
@@ -1039,7 +1044,7 @@ public class MeetingController {
                     로그인한 사용자는 선택적으로 `Authorization: Bearer {accessToken}` 헤더를 보내면
                     이미 참여한 모임인지도 확인할 수 있습니다. 닉네임 온보딩 전 사용자도 조회할 수 있으며,
                     헤더 없이 호출하면 기존 공개 조회와 동일하게 동작합니다.
-                    모임장 프로필 이미지는 아직 사용자 프로필 정책이 확정되지 않아 응답에 포함하지 않았고, 프로필 정책 확정 후 협의하여 확장할 예정입니다.
+                    회원 프로필 사진은 본인 전용 조회 API에서 제공합니다.
                     진행상황 확인 버튼은 추후 VIEW-01 모임 현황 API와 연결됩니다.
                     """
     )

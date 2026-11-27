@@ -75,6 +75,8 @@ class MemberWithdrawalServiceTest {
     private MemberWithdrawalSocialAccountExemption exemption;
     @Mock
     private RefreshTokenService refreshTokenService;
+    @Mock
+    private MemberProfileImageCleanupProcessor profileImageCleanup;
 
     private MemberWithdrawalService memberWithdrawalService;
 
@@ -96,7 +98,8 @@ class MemberWithdrawalServiceTest {
                 appleRevokeTaskRepository,
                 kakaoUnlinkTaskRepository,
                 List.of(exemption),
-                refreshTokenService
+                refreshTokenService,
+                profileImageCleanup
         );
     }
 

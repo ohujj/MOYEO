@@ -510,8 +510,8 @@ The departure-place reverse-geocoding endpoint accepts a WGS84 latitude and long
   while the deadline feature is removed. Confirmed order is upcoming schedule then
   past schedules. Place-only hides schedule and schedule-only hides place.
 - Each home card exposes the host nickname and the current user's `HOST` or
-  `MEMBER` role. User profile images are deferred because the current User model
-  has no profile-image policy or field.
+  `MEMBER` role. Member profile photos are available only through the member's
+  own photo endpoint under AUTH-004.
 - An authenticated host or member may retrieve a home-card meeting by
   `meetingId`. The detail response includes the meeting description, confirmed
   schedule/place fields, and its participant list; exactly the linked current

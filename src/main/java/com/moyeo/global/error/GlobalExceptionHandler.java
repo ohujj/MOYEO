@@ -2,6 +2,11 @@ package com.moyeo.global.error;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
+import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream.IllegalBoundaryException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream.MalformedStreamException;
+import org.apache.tomcat.util.http.fileupload.impl.InvalidContentTypeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.ConversionNotSupportedException;
@@ -34,6 +39,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -66,6 +72,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .sorted(violationComparator())
                 .toList();
         return handleProblem(exception, CommonErrorCode.VALIDATION_FAILED, HttpHeaders.EMPTY, request, violations);
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Object> handleMultipartException(MultipartException exception, WebRequest request) {
+        for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
+            // Tomcat uses the base exception without a cause for a missing boundary.
+            if ((cause.getClass() == FileUploadException.class && cause.getCause() == null)
+                    || cause instanceof InvalidContentTypeException
+                    || cause instanceof IllegalBoundaryException
+                    || cause instanceof MalformedStreamException
+                    || cause instanceof InvalidFileNameException) {
+                return handleProblem(exception, CommonErrorCode.MALFORMED_REQUEST, HttpHeaders.EMPTY, request, List.of());
+            }
+        }
+        return handleInternalServerError(exception, HttpHeaders.EMPTY, request);
     }
 
     @ExceptionHandler(Exception.class)

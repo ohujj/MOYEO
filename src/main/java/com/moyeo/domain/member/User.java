@@ -33,6 +33,10 @@ public class User {
     @Comment("회원 기본 프로필 색상")
     private ProfileColor profileColor;
 
+    @Column(length = 500)
+    @Comment("회원 프로필 사진의 S3 객체 키")
+    private String profileImageKey;
+
     @Column(nullable = false)
     @Comment("사용자 생성 일시")
     private LocalDateTime createdAt;
@@ -88,12 +92,21 @@ public class User {
         this.profileColor = profileColor;
     }
 
+    public String getProfileImageKey() {
+        return profileImageKey;
+    }
+
+    public void changeProfileImageKey(String profileImageKey) {
+        this.profileImageKey = profileImageKey;
+    }
+
     public void changeNickname(String nickname) {
         this.nickname = nickname;
     }
 
     public void withdraw() {
         this.nickname = null;
+        this.profileImageKey = null;
         this.deletedAt = LocalDateTime.now();
     }
 

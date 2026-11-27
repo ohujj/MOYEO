@@ -14,8 +14,8 @@
 | 인증 | Apple 웹·네이티브 SDK 로그인, Kakao 로그인, Access JWT와 30일 자동 로그인, 닉네임 온보딩, 회원 탈퇴 |
 | 모임 | 생성, 초대 링크, 회원·웹 게스트 참여, 참여 응답 수정, 나가기 |
 | 조율 | 일정 가능 시간 집계, 중간 지점·실제 이동시간 장소 추천, 방장 확정 |
-| 개인화 | 마이페이지, 프로필 색상, 저장 출발지, 피드백 |
-| 운영 | Health/Actuator, Swagger, 요청 추적, Docker Compose 기반 dev 배포 |
+| 개인화 | 마이페이지, 본인 프로필 사진 등록·교체·조회 API, 프로필 색상, 저장 출발지, 피드백 |
+| 운영 | Health/Actuator, Swagger, 요청 추적, Docker Compose 기반 실서비스 배포 |
 
 ## 빠른 시작
 
@@ -124,7 +124,7 @@ GitHub Actions 명령에 넣지 않습니다.
 | 인증/CORS | `JWT_SECRET`, `CORS_ALLOWED_ORIGINS` |
 | Apple 로그인 | `APPLE_OAUTH_ENABLED`, `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_BASE64`, `APPLE_NATIVE_ENABLED`, `APPLE_NATIVE_CLIENT_ID` |
 | Kakao 로그인·장소 | `KAKAO_OAUTH_*`, `KAKAO_LOCAL_REST_API_KEY`, `KAKAO_ROUTE_REST_API_KEY` |
-| 커버 이미지 | `MEETING_COVER_S3_BUCKET`, `AWS_REGION` |
+| 이미지 저장 | `MEETING_COVER_S3_BUCKET`, `MEMBER_PROFILE_IMAGE_S3_BUCKET`, `AWS_REGION` |
 
 `KAKAO_ROUTE_REST_API_KEY`가 없으면 권한이 있는 `KAKAO_LOCAL_REST_API_KEY`를
 경로 조회에도 사용합니다. 실제 이동시간 추천 수는
@@ -136,12 +136,13 @@ GitHub Actions 명령에 넣지 않습니다.
 전체 환경 변수, CORS, 로그, 배포 절차는 [프로젝트 설정 문서](docs/00-project-setup.md)를
 확인합니다.
 
-## 개발 배포
+## 실서비스 배포
 
-개발 환경은 GitHub Actions → Gradle 검증/이미지 빌드 → ECR → AWS Systems Manager →
+실서비스는 GitHub Actions → Gradle 검증/이미지 빌드 → ECR → AWS Systems Manager →
 EC2 Docker Compose(Caddy, 애플리케이션, MySQL) 흐름으로 배포합니다.
 
-- HTTPS 개발 도메인: `api.moyeo.app`
+- HTTPS API 도메인은 `api.moyeo.app`이고, 배포 워크플로는 Spring `dev` 프로필을 지정합니다.
+- 사진 API 배포 전 [DB 마이그레이션과 비공개 S3 설정](docs/00-project-setup.md#member-profile-image-runtime)을 확인합니다.
 - Caddy가 TLS 인증서 발급·갱신을 관리합니다.
 - MySQL은 외부에 공개하지 않고, 필요 시 SSH 터널로 접근합니다.
 

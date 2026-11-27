@@ -358,8 +358,8 @@ current RFC 9457-based error response policy, and documented working rules.
 
 ### Production Data Durability Gate
 
-- The current EC2 Docker Compose MySQL volume is a development convenience, not
-  an approved production durability or backup design.
+- The live service stores MySQL data in an EC2 Docker Compose volume introduced
+  during development. Production backup and restore readiness remains unverified.
 - Before a production server accepts real user data, explicitly decide and
   document the production database hosting and persistence model, automated
   backup scope and schedule, retention, access control, restore procedure,
@@ -372,6 +372,37 @@ current RFC 9457-based error response policy, and documented working rules.
 - `POLICY_UNDEFINED`: production database service, backup schedule, retention,
   RPO, RTO, and recovery owner remain human decisions until explicitly
   approved.
+
+## Member Profile Image Runtime
+
+- The `moyeo-api-dev` EC2 host serves live traffic. The checked-in workflow sets
+  Spring `dev`, which currently uses `ddl-auto=update`. Verify the live schema
+  before merging or pushing to `main`, which triggers automatic deployment.
+- Confirm the database backup and recovery path under the Production Data
+  Durability Gate. If both additions are absent, apply
+  `scripts/db/2026-11-23-member-profile-image.sql` once on MySQL. Verify nullable
+  `users.profile_image_key` and `member_profile_image_cleanup_tasks` with its
+  unique object-key constraint. If only one addition exists, verify its
+  definition and apply the missing DDL statement. Existing members keep their
+  profile colors.
+- Set `MEMBER_PROFILE_IMAGE_S3_BUCKET` to a private bucket in the application
+  runtime environment and use the existing `AWS_REGION` setting. Verify the
+  runtime role can get, put, and delete objects under `member-profile-images/`
+  and list the prefix. Verify that bucket versioning and retention allow the
+  expected deletion behavior.
+- Keep S3 I/O outside database transactions. Swap the user's photo key and
+  record the previous key for deletion in one transaction. A confirmed rollback
+  compensates the new upload. An uncertain S3 PUT records the new key for
+  deletion. An uncertain DB commit is recovered with a reference-checked scan.
+- Retry up to 100 pending deletion tasks every five minutes. The daily orphan
+  scan considers only unreferenced objects older than 24 hours. The server
+  stores an aspect-ratio-preserving JPEG up to 720×720.
+- After deployment, use a test account to verify first upload, image retrieval,
+  replacement and old-object cleanup. Check existing member lookup and meeting
+  cover upload as regression checks. The general health check does not exercise S3.
+- On application rollback preserve the added schema and pending deletion tasks.
+  Track withdrawals while a binary predating photo support is running and
+  reconcile their photo references before resuming photo writes.
 
 ## Kakao Withdrawal Recovery Runtime
 
@@ -438,16 +469,16 @@ current RFC 9457-based error response policy, and documented working rules.
 - An older application image has no Apple worker/gate. Do not roll back without
   planning pending-task handling; never drop pending encrypted tasks as rollback.
 
-## Current Dev Infrastructure
+## Current Live Infrastructure
 
-- Dev API base URL: `https://api.moyeo.app`
-- Temporary legacy dev API URL: `https://3-35-119-70.sslip.io`
-- Temporary direct dev API URL: `http://3.35.119.70:8080`
-- EC2 instance: `moyeo-api-dev`
+- Live API base URL: `https://api.moyeo.app`
+- Temporary legacy API URL: `https://3-35-119-70.sslip.io`
+- Temporary direct API URL: `http://3.35.119.70:8080`
+- EC2 instance: `moyeo-api-dev`, the live service host.
 - Elastic IP: `3.35.119.70`
 - HTTPS reverse proxy: Caddy container `moyeo-caddy`
 - Caddy certificate volumes: `moyeo-caddy-data`, `moyeo-caddy-config`
-- Dev database: MySQL 8.4 container `moyeo-mysql` on the EC2 Docker Compose
+- Live database: MySQL 8.4 container `moyeo-mysql` on the EC2 Docker Compose
   network
 - ECR repository: `moyeo-server`
 - Deployment workflow: `.github/workflows/deploy-dev.yml`, executed only from

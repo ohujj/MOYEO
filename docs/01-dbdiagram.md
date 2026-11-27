@@ -8,6 +8,7 @@
 ```dbml
 Table users {
   profile_color varchar(20) [not null, note: "회원 기본 프로필 색상: GRAY/RED/PURPLE/ORANGE"]
+  profile_image_key varchar(500) [note: "본인 프로필 사진의 S3 객체 키. 사진이 없으면 null"]
   id bigint [pk, increment, note: "서비스 사용자 ID"]
   nickname varchar(30) [note: "사용자 기본 닉네임. null이면 소셜 가입 후 온보딩 미완료 또는 탈퇴 상태"]
   created_at datetime [not null, note: "사용자 생성 일시"]
@@ -189,6 +190,18 @@ Table meeting_cover_cleanup_tasks {
 
   indexes {
     object_key [unique, name: "uk_meeting_cover_cleanup_tasks_object_key"]
+  }
+}
+
+Table member_profile_image_cleanup_tasks {
+  id bigint [pk, increment]
+  object_key varchar(500) [not null, note: "삭제할 프로필 사진 S3 객체 키"]
+  created_at datetime(6) [not null]
+  last_attempted_at datetime(6)
+  attempt_count int [not null]
+
+  indexes {
+    object_key [unique, name: "uk_member_profile_image_cleanup_tasks_object_key"]
   }
 }
 
