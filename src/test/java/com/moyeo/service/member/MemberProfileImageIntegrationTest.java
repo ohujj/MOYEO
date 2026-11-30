@@ -1,11 +1,16 @@
 package com.moyeo.service.member;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moyeo.controller.TestMemberFactory;
 import com.moyeo.domain.member.AuthProvider;
 import com.moyeo.domain.member.MemberProfileImageCleanupTask;
 import com.moyeo.domain.member.SocialAccount;
 import com.moyeo.domain.member.User;
+import com.moyeo.global.error.CommonErrorCode;
+import com.moyeo.global.error.ErrorCode;
 import com.moyeo.global.error.MoyeoException;
+import com.moyeo.global.security.AuthenticationErrorCode;
 import com.moyeo.repository.member.MemberProfileImageCleanupTaskRepository;
 import com.moyeo.repository.member.SocialAccountRepository;
 import com.moyeo.repository.member.UserRepository;
@@ -72,6 +77,7 @@ class MemberProfileImageIntegrationTest {
     private static final String PATH = "/api/users/me/profile-image";
 
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper objectMapper;
     @Autowired TestMemberFactory members;
     @Autowired UserRepository users;
     @Autowired SocialAccountRepository socialAccounts;
@@ -366,11 +372,50 @@ class MemberProfileImageIntegrationTest {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(resource + ".put.requestBody.content['multipart/form-data'].schema.properties.image.format").value("binary"))
+                .andExpect(jsonPath(resource + ".put.requestBody.content['multipart/form-data'].encoding.image.contentType")
+                        .value("image/jpeg, image/png"))
                 .andExpect(jsonPath(resource + ".put.responses['204'].content").doesNotExist())
+                .andExpect(jsonPath(resource + ".put.responses['413'].description")
+                        .value(org.hamcrest.Matchers.containsString("멀티파트 파트 수")))
                 .andExpect(jsonPath(resource + ".get.responses['200'].content['image/jpeg'].schema.format").value("binary"))
                 .andExpect(jsonPath(resource + ".get.responses['200'].headers['Cache-Control'].schema.example").value("private, no-store"))
                 .andExpect(jsonPath(resource + ".get.responses['404'].headers['Cache-Control'].schema.example").value("private, no-store"))
                 .andExpect(jsonPath(resource + ".get.responses['503'].headers['Cache-Control'].schema.example").value("private, no-store"));
+    }
+
+    @Test
+    void swaggerErrorExamplesMatchTheRuntimeProblemDetails() throws Exception {
+        byte[] openApi = mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        JsonNode operations = objectMapper.readTree(openApi).path("paths").path(PATH);
+        JsonNode put = operations.path("put").path("responses");
+        JsonNode get = operations.path("get").path("responses");
+
+        assertProblemExamples(put, "400", CommonErrorCode.MALFORMED_REQUEST,
+                CommonErrorCode.MISSING_REQUIRED_VALUE, CommonErrorCode.VALIDATION_FAILED);
+        assertProblemExamples(put, "413", CommonErrorCode.PAYLOAD_TOO_LARGE);
+        assertProblemExamples(put, "415", CommonErrorCode.UNSUPPORTED_MEDIA_TYPE);
+        assertProblemExamples(get, "404", MemberProfileImageErrorCode.MEMBER_PROFILE_IMAGE_NOT_FOUND);
+        for (JsonNode responses : List.of(put, get)) {
+            assertProblemExamples(responses, "401", AuthenticationErrorCode.AUTHENTICATION_REQUIRED);
+            assertProblemExamples(responses, "403", AuthenticationErrorCode.ONBOARDING_REQUIRED);
+            assertProblemExamples(responses, "500", CommonErrorCode.INTERNAL_SERVER_ERROR);
+            assertProblemExamples(responses, "503", MemberProfileImageErrorCode.MEMBER_PROFILE_IMAGE_UNAVAILABLE);
+        }
+    }
+
+    private void assertProblemExamples(JsonNode responses, String status, ErrorCode... codes) {
+        JsonNode examples = responses.path(status).path("content").path("application/problem+json").path("examples");
+        assertThat(examples).hasSize(codes.length);
+        assertThat(examples).extracting(example -> example.path("value")).containsExactlyInAnyOrderElementsOf(
+                Arrays.stream(codes).map(code -> objectMapper.createObjectNode()
+                        .put("type", code.type().toString())
+                        .put("title", code.title())
+                        .put("status", code.status().value())
+                        .put("detail", code.detail())
+                        .put("instance", PATH)
+                        .put("code", code.code())).toList());
     }
 
     private User user(String nickname) {

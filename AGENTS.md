@@ -116,8 +116,9 @@ explicitly report why no update was needed.
   supported feature summary, getting-started instructions, runtime/deployment
   guidance, or documentation navigation is affected; otherwise report that the
   README review was completed and no update was needed.
-- API or error changes must follow `docs/policies/API_POLICY.md` and check
-  Swagger/OpenAPI update needs.
+- When adding or changing an API or error contract, update Swagger/OpenAPI
+  according to `docs/policies/API_POLICY.md` and verify the generated contract.
+  Use the Swagger contract review route in `docs/ai/CODE_REVIEW.md`.
 - When an API response adds or changes nullable fields, also follow the
   Swagger nullable-response review route in `docs/ai/CODE_REVIEW.md`.
 - Auth/security changes must follow `docs/policies/AUTH_POLICY.md`.

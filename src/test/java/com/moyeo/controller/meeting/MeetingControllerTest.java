@@ -2451,6 +2451,40 @@ class MeetingControllerTest {
     }
 
     @Test
+    void swaggerDocumentsMultipartMeetingAndCoverProblems() throws Exception {
+        var paths = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).path("paths");
+        var createExamples = paths.path("/api/meetings").path("post").path("responses").path("400")
+                .path("content").path(MediaType.APPLICATION_PROBLEM_JSON_VALUE).path("examples");
+        var coverExamples = paths.path("/api/meetings/{meetingId}/cover-image").path("put").path("responses").path("400")
+                .path("content").path(MediaType.APPLICATION_PROBLEM_JSON_VALUE).path("examples");
+
+        assertThat(createExamples.path("잘못된 멀티파트 본문").path("value"))
+                .isEqualTo(objectMapper.createObjectNode()
+                        .put("type", "urn:moyeo:problem:malformed-request")
+                        .put("title", "잘못된 요청 본문")
+                        .put("status", 400)
+                        .put("detail", "요청 본문을 읽을 수 없습니다.")
+                        .put("instance", "/api/meetings")
+                        .put("code", "COMMON_MALFORMED_REQUEST"));
+        assertThat(createExamples.path("요청 형식 검증 실패").path("value").path("errors").path(0))
+                .isEqualTo(objectMapper.createObjectNode()
+                        .put("field", "name")
+                        .put("reason", "must not be blank"));
+        assertThat(coverExamples.path("잘못된 멀티파트 본문").path("value").path("code").asText())
+                .isEqualTo("COMMON_MALFORMED_REQUEST");
+        assertThat(coverExamples.path("커버 사진 파일 누락").path("value"))
+                .isEqualTo(objectMapper.createObjectNode()
+                        .put("type", "urn:moyeo:problem:missing-required-value")
+                        .put("title", "필수 요청값 누락")
+                        .put("status", 400)
+                        .put("detail", "필수 요청값이 누락되었습니다.")
+                        .put("instance", "/api/meetings/42/cover-image")
+                        .put("code", "COMMON_MISSING_REQUIRED_VALUE"));
+    }
+
+    @Test
     void swaggerDocumentsNullableOptionalResponseFields() throws Exception {
         var openApi = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

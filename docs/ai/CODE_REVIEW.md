@@ -128,6 +128,16 @@ Review perspectives:
 
 Do not treat a heuristic match itself as `POLICY_VIOLATION`.
 
+## Swagger Contract Review Route
+
+새로 추가하거나 변경한 API의 생성된 `/v3/api-docs`를 구현과 대조한다.
+
+- 인증, 입력 형식과 제한, 성공·실패 상태 코드, 응답 미디어 타입과 주요 헤더를 확인한다.
+- JSON 계약의 예시를 확인한다. 실제 `application/problem+json` 구조와 오류
+  코드가 있는지, 같은 HTTP 상태에서 프론트가 구분해야 하는 오류가 이름이 붙은
+  예시로 나뉘어 있는지 확인한다. 바이너리와 본문 없는 응답의 표현도 확인한다.
+- 협업에 필요한 정보가 빠졌거나 구현과 어긋나면 `DOCUMENTATION_MISMATCH`로 기록한다.
+
 ## Swagger Nullable-Response Review Route
 
 When a changed API response adds or changes a nullable field, classify it as an
@@ -272,8 +282,8 @@ documentation mismatches. Check especially for API/error contract drift,
 Swagger/OpenAPI mismatch, JPA/DBML mismatch, auth/security behavior changes,
 transaction or concurrency risks, duplicate processing, nullable relation
 handling, enum branch completeness, request replacement semantics,
-planningType-dependent validation, and the Swagger nullable-response review
-route when applicable.
+planningType-dependent validation, and the Swagger contract and nullable-response
+review routes when applicable.
 
 Do not report personal preference, cosmetic refactoring, speculative
 architecture, hypothetical scale concerns, Redis/Kafka/microservice

@@ -394,9 +394,10 @@ current RFC 9457-based error response policy, and documented working rules.
   record the previous key for deletion in one transaction. A confirmed rollback
   compensates the new upload. An uncertain S3 PUT records the new key for
   deletion. An uncertain DB commit is recovered with a reference-checked scan.
-- Retry up to 100 pending deletion tasks every five minutes. The daily orphan
-  scan considers only unreferenced objects older than 24 hours. The server
-  stores an aspect-ratio-preserving JPEG up to 720×720.
+- Retry up to 100 pending deletion tasks every five minutes. Run the first
+  orphan scan one minute after startup, then once a day. Each scan considers
+  only unreferenced objects older than 24 hours. The server stores an
+  aspect-ratio-preserving JPEG up to 720×720.
 - After deployment, use a test account to verify first upload, image retrieval,
   replacement and old-object cleanup. Check existing member lookup and meeting
   cover upload as regression checks. The general health check does not exercise S3.

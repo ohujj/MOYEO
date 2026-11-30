@@ -85,7 +85,7 @@ public class MemberProfileImageCleanupProcessor {
         tasks.findTop100ByOrderByLastAttemptedAtAscIdAsc().forEach(task -> process(task.getId()));
     }
 
-    @Scheduled(fixedDelayString = "24h", initialDelayString = "24h")
+    @Scheduled(fixedDelayString = "24h", initialDelayString = "1m")
     public void scanOrphans() {
         deleteUnreferencedOlderThan(Instant.now().minus(Duration.ofDays(1)));
     }

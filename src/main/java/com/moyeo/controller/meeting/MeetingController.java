@@ -929,36 +929,62 @@ public class MeetingController {
             @ApiResponse(responseCode = "201", description = "모임 생성 성공. 수신한 커버 사진 처리에 실패해도 모임은 유지하며 사진 없이 사용합니다."),
             @ApiResponse(
                     responseCode = "400",
-                    description = "잘못된 멀티파트 본문, request JSON 형식 검증 실패 또는 선택한 모임 플로우와 방장 참여 입력의 불일치",
-                    content = @Content(examples = {
-                            @ExampleObject(name = "잘못된 멀티파트 본문", value = "{\"code\":\"COMMON_MALFORMED_REQUEST\",\"status\":400}"),
-                            @ExampleObject(
-                                    name = "요청 형식 검증 실패",
-                                    value = """
-                                            {
-                                              "code": "COMMON_VALIDATION_FAILED",
-                                              "status": 400
-                                            }
-                                            """
-                            ),
-                            @ExampleObject(
-                                    name = "모임 플로우와 방장 참여 입력 불일치",
-                                    value = """
-                                            {
-                                              "code": "INVALID_MEETING_PARTICIPATION_INPUT",
-                                              "status": 400
-                                            }
-                                            """
-                            ),
-                            @ExampleObject(
-                                    name = "지원하지 않는 출발지 지역",
-                                    value = """
-                                            {
-                                              "code": "UNSUPPORTED_DEPARTURE_REGION",
-                                              "status": 400
-                                            }
-                                            """
-                            )
+                    description = "잘못된 멀티파트 본문, 필수 request 파트 누락, 요청 검증 실패 또는 모임 참여 입력 오류",
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(type = "object"), examples = {
+                            @ExampleObject(name = "잘못된 멀티파트 본문", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:malformed-request",
+                                      "title": "잘못된 요청 본문",
+                                      "status": 400,
+                                      "detail": "요청 본문을 읽을 수 없습니다.",
+                                      "instance": "/api/meetings",
+                                      "code": "COMMON_MALFORMED_REQUEST"
+                                    }
+                                    """),
+                            @ExampleObject(name = "필수 request 파트 누락", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:missing-required-value",
+                                      "title": "필수 요청값 누락",
+                                      "status": 400,
+                                      "detail": "필수 요청값이 누락되었습니다.",
+                                      "instance": "/api/meetings",
+                                      "code": "COMMON_MISSING_REQUIRED_VALUE"
+                                    }
+                                    """),
+                            @ExampleObject(name = "요청 형식 검증 실패", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:validation-failed",
+                                      "title": "요청 검증 실패",
+                                      "status": 400,
+                                      "detail": "요청 값이 올바르지 않습니다.",
+                                      "instance": "/api/meetings",
+                                      "code": "COMMON_VALIDATION_FAILED",
+                                      "errors": [
+                                        {"field": "name", "reason": "must not be blank"}
+                                      ]
+                                    }
+                                    """),
+                            @ExampleObject(name = "모임 플로우와 방장 참여 입력 불일치", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:invalid-meeting-participation-input",
+                                      "title": "모임 참여 입력 오류",
+                                      "status": 400,
+                                      "detail": "모임 참여 입력 값이 모임 설정과 맞지 않습니다.",
+                                      "instance": "/api/meetings",
+                                      "code": "INVALID_MEETING_PARTICIPATION_INPUT"
+                                    }
+                                    """),
+                            @ExampleObject(name = "지원하지 않는 출발지 지역", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:unsupported-departure-region",
+                                      "title": "지원하지 않는 출발지 지역",
+                                      "status": 400,
+                                      "detail": "현재 출발지는 서울특별시 또는 경기도 내에서만 설정할 수 있습니다.",
+                                      "instance": "/api/meetings",
+                                      "code": "UNSUPPORTED_DEPARTURE_REGION"
+                                    }
+                                    """)
                     })
             ),
             @ApiResponse(responseCode = "413", description = "컨트롤러 진입 전 multipart 파일 10MB 또는 전체 요청 12MB 제한 초과"),
@@ -985,8 +1011,29 @@ public class MeetingController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "커버 사진 교체 성공"),
             @ApiResponse(responseCode = "400", description = "잘못된 멀티파트 본문 또는 커버 사진 누락",
-                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, examples = @ExampleObject(
-                            name = "잘못된 멀티파트 본문", value = "{\"code\":\"COMMON_MALFORMED_REQUEST\",\"status\":400}"))),
+                    content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(type = "object"), examples = {
+                            @ExampleObject(name = "잘못된 멀티파트 본문", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:malformed-request",
+                                      "title": "잘못된 요청 본문",
+                                      "status": 400,
+                                      "detail": "요청 본문을 읽을 수 없습니다.",
+                                      "instance": "/api/meetings/42/cover-image",
+                                      "code": "COMMON_MALFORMED_REQUEST"
+                                    }
+                                    """),
+                            @ExampleObject(name = "커버 사진 파일 누락", value = """
+                                    {
+                                      "type": "urn:moyeo:problem:missing-required-value",
+                                      "title": "필수 요청값 누락",
+                                      "status": 400,
+                                      "detail": "필수 요청값이 누락되었습니다.",
+                                      "instance": "/api/meetings/42/cover-image",
+                                      "code": "COMMON_MISSING_REQUIRED_VALUE"
+                                    }
+                                    """)
+                    })),
             @ApiResponse(responseCode = "413", description = "커버 파일 10MB, 원본 이미지 13MP 또는 한 변 8,000px 제한 초과"),
             @ApiResponse(responseCode = "415", description = "지원하지 않는 형식 또는 손상된 커버 파일"),
             @ApiResponse(responseCode = "403", description = "방장 권한 없음"),

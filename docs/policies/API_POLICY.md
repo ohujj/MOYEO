@@ -45,6 +45,14 @@ without leaking internal exception information.
   예시 객체 이름과 설명은 사용자가 명시적으로 다른 언어를 요청하지 않는 한
   한글로 작성한다.
 - Use Swagger/OpenAPI as the primary API contract reference.
+- 새로 추가하거나 변경한 API에는 프론트엔드 연동에 필요한 인증, 입력 필드와
+  제한, 요청·응답 미디어 타입, 성공·실패 상태 코드와 주요 응답 헤더를 명시한다.
+- 본문을 주고받는 JSON 계약에는 복사해 쓸 수 있는 대표 예시를 제공한다.
+  오류에는 실제 `application/problem+json` 구조와 오류 코드를 보여주고, 같은
+  HTTP 상태에서 프론트가 구분해야 하는 오류는 이름이 붙은 예시로 각각 제공한다.
+  바이너리와 본문 없는 응답은 해당 형식을 명시한다.
+- 구현 후 생성된 `/v3/api-docs`에서 변경된 요청·응답과 예시가 실제 계약과
+  일치하는지 확인한다.
 - When adding or changing APIs, keep Swagger easy to read for frontend
   collaboration.
 - Swagger/OpenAPI의 summary, description, DTO 필드 설명, 응답 설명, 예시는 사용자가
