@@ -798,7 +798,14 @@ class MeetingControllerTest {
         assertThat(multipart.at("/encoding/request/contentType").asText()).isEqualTo(MediaType.APPLICATION_JSON_VALUE);
         assertThat(multipart.at("/schema/properties/request/$ref").asText()).isEqualTo("#/components/schemas/UpdateMeetingRequest");
         assertThat(multipart.at("/schema/properties/coverImage/format").asText()).isEqualTo("binary");
-        assertThat(multipart.at("/examples/이름 변경 및 설명 삭제/value/request/description").isNull()).isTrue();
+        var examples = multipart.path("examples");
+        for (String action : List.of("KEEP", "REPLACE", "DELETE")) {
+            assertThat(examples.at("/" + action + "/value/request/coverAction").asText()).isEqualTo(action);
+        }
+        assertThat(examples.at("/KEEP/value/request/description").isNull()).isTrue();
+        assertThat(op.path("description").asText())
+                .contains("new FormData()", "new Blob(", "application/json", "boundary",
+                        "formData.append(\"coverImage\", coverImage)");
         var properties = docs.at("/components/schemas/UpdateMeetingRequest/properties");
         assertThat(properties.at("/name/type").asText()).isEqualTo("string");
         assertThat(properties.at("/name/pattern").isMissingNode()).isTrue();

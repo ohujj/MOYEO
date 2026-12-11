@@ -127,18 +127,49 @@ public class MeetingController {
             커버 동작은 KEEP(기본값), REPLACE, DELETE 중 하나입니다. REPLACE에만 coverImage 파일을
             함께 보냅니다. 파일의 디코딩, 업로드 또는 모임 정보 저장에 실패하면 변경 전체가 적용되지
             않습니다. 수정 성공 응답은 본문 없는 204이며, 최신 값은 GET /api/meetings/{meetingId}로 조회합니다.
+
+            **브라우저 FormData 예시**
+
+            사진이 없어도 multipart/form-data를 사용합니다. request는 application/json 타입의
+            Blob으로 추가합니다. 요청 전체의 Content-Type 헤더는 브라우저가 boundary까지 설정합니다.
+            apiBaseUrl에는 백엔드 주소를, selectedFile에는 파일 입력에서 선택한 JPEG 또는 PNG 파일을 사용합니다.
+
+            ```javascript
+            function updateMeeting(apiBaseUrl, meetingId, accessToken, changes, coverImage) {
+              const formData = new FormData();
+              formData.append("request", new Blob([JSON.stringify(changes)], {
+                type: "application/json"
+              }), "request.json");
+
+              if (changes.coverAction === "REPLACE") {
+                formData.append("coverImage", coverImage);
+              }
+
+              return fetch(new URL("/api/meetings/" + meetingId, apiBaseUrl), {
+                method: "PATCH",
+                headers: { Authorization: "Bearer " + accessToken },
+                body: formData
+              });
+            }
+
+            // 이름을 바꾸고 사진을 유지합니다.
+            await updateMeeting(apiBaseUrl, meetingId, accessToken, { name: "주말 모임", coverAction: "KEEP" });
+            // 사진을 교체하거나 삭제할 때는 아래 호출 중 하나를 사용합니다.
+            // await updateMeeting(apiBaseUrl, meetingId, accessToken, { coverAction: "REPLACE" }, selectedFile);
+            // await updateMeeting(apiBaseUrl, meetingId, accessToken, { coverAction: "DELETE" });
+            ```
             """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
             content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
                     encoding = @Encoding(name = "request", contentType = MediaType.APPLICATION_JSON_VALUE),
                     examples = {
-                            @ExampleObject(name = "이름 변경 및 설명 삭제", value = """
-                                    {"request":{"name":"주말 모임","description":null}}
+                            @ExampleObject(name = "KEEP", description = "커버는 유지하고 이름을 변경하며 설명을 삭제합니다.", value = """
+                                    {"request":{"name":"주말 모임","description":null,"coverAction":"KEEP"}}
                                     """),
-                            @ExampleObject(name = "커버와 정원 변경", description = "coverImage 파일 파트를 함께 보냅니다.", value = """
+                            @ExampleObject(name = "REPLACE", description = "coverImage 파일 파트를 함께 보냅니다.", value = """
                                     {"request":{"maxParticipants":5,"coverAction":"REPLACE"}}
                                     """),
-                            @ExampleObject(name = "커버 삭제", value = """
+                            @ExampleObject(name = "DELETE", description = "파일 없이 기존 커버를 삭제합니다.", value = """
                                     {"request":{"coverAction":"DELETE"}}
                                     """)
                     })))
