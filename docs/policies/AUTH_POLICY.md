@@ -182,6 +182,8 @@ entry.
   `401 AUTHENTICATION_REQUIRED`; clients move to login without a separate
   expiry notice.
 - Guest meeting participation does not issue an Access JWT or a guest JWT.
+- `PATCH /api/meetings/{meetingId}` requires a valid Access JWT, completed
+  nickname onboarding, and ownership of the meeting.
 - Until guest re-entry authentication is defined, guest leave is an explicit MVP
   exception: `DELETE /api/meetings/invitations/{inviteCode}/guests/{nickname}`
   identifies the guest by the invite code and guest nickname without a password

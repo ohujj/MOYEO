@@ -60,19 +60,180 @@ public class MeetingController {
     @SecurityRequirement(name = "bearerAuth")
     @Operation(
             summary = "내 모임 상세 조회",
-            description = "로그인 회원이 방장 또는 회원 참여자로 속한 모임의 상세 정보를 반환합니다. 참여자 목록의 isMe로 현재 사용자를 표시합니다."
+            description = "로그인 회원이 방장 또는 회원 참여자로 속한 모임의 상세 정보를 반환합니다. 최대 참여 인원과 현재 참여 인원은 방장을 포함하며, 참여자 목록의 isMe로 현재 사용자를 표시합니다."
     )
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "내 모임 상세 조회 성공"),
-            @ApiResponse(responseCode = "401", description = "인증 필요"),
-            @ApiResponse(responseCode = "403", description = "닉네임 온보딩 필요"),
-            @ApiResponse(responseCode = "404", description = "참여 중인 모임을 찾을 수 없음")
+            @ApiResponse(responseCode = "200", description = "내 모임 상세 조회 성공", content = @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = MyMeetingDetailResponse.class),
+                    examples = @ExampleObject(name = "모임 상세", value = """
+                            {
+                              "meetingId": 17,
+                              "name": "주말 저녁 모임",
+                              "description": null,
+                              "coverImageUrl": null,
+                              "hostNickname": "moyeo1",
+                              "maxParticipants": 5,
+                              "participantCount": 2,
+                              "confirmedScheduleDate": null,
+                              "confirmedStartTime": null,
+                              "confirmedEndTime": null,
+                              "confirmedPlaceName": null,
+                              "participants": [
+                                { "participantId": 31, "userId": 42, "nickname": "moyeo1", "participantType": "HOST", "isMe": true },
+                                { "participantId": 32, "userId": null, "nickname": "게스트", "participantType": "GUEST", "isMe": false }
+                              ]
+                            }
+                            """))),
+            @ApiResponse(responseCode = "400", description = "모임 ID 타입 불일치", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = @ExampleObject(name = "COMMON_TYPE_MISMATCH", value = """
+                            { "type": "urn:moyeo:problem:type-mismatch", "title": "요청값 타입 불일치", "status": 400, "detail": "요청값의 타입이 올바르지 않습니다.", "instance": "/api/meetings/abc", "code": "COMMON_TYPE_MISMATCH" }
+                            """))),
+            @ApiResponse(responseCode = "401", description = "인증 필요", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = @ExampleObject(name = "AUTHENTICATION_REQUIRED", value = """
+                            { "type": "urn:moyeo:problem:authentication-required", "title": "Authentication required", "status": 401, "detail": "Authentication is required.", "instance": "/api/meetings/17", "code": "AUTHENTICATION_REQUIRED" }
+                            """))),
+            @ApiResponse(responseCode = "403", description = "닉네임 온보딩 필요", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = @ExampleObject(name = "ONBOARDING_REQUIRED", value = """
+                            { "type": "urn:moyeo:problem:onboarding-required", "title": "Onboarding required", "status": 403, "detail": "Nickname onboarding must be completed first.", "instance": "/api/meetings/17", "code": "ONBOARDING_REQUIRED" }
+                            """))),
+            @ApiResponse(responseCode = "404", description = "참여 중인 모임을 찾을 수 없음", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = @ExampleObject(name = "MEETING_NOT_FOUND", value = """
+                            { "type": "urn:moyeo:problem:meeting-not-found", "title": "모임 없음", "status": 404, "detail": "해당 모임을 찾을 수 없습니다.", "instance": "/api/meetings/17", "code": "MEETING_NOT_FOUND" }
+                            """)))
     })
     public MyMeetingDetailResponse getMyMeetingDetail(
-            @PathVariable Long meetingId,
+            @Parameter(description = "조회할 모임 ID. 64비트 정수입니다.", example = "17") @PathVariable Long meetingId,
             @Parameter(hidden = true) @CurrentMember AuthenticatedMember member
     ) {
         return MyMeetingDetailResponse.from(meetingService.getMyMeetingDetail(meetingId, member));
+    }
+
+    @PatchMapping(value = "/{meetingId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SecurityRequirement(name = "bearerAuth")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "방장 모임 정보 수정", description = """
+            닉네임 온보딩을 완료한 방장이 모임 이름·설명·최대 참여 인원·커버 사진을 함께 수정합니다.
+            `request`는 필수 application/json 파트입니다. 이름, 설명, 정원은 생략하면 유지하고,
+            설명은 null이나 공백을 보내면 지웁니다. 이름과 정원은 null을 허용하지 않습니다.
+            정원은 방장 포함 2~20명이며, 현재 참여 인원보다 작을 수 없습니다. 이미 정원이 찼거나
+            모임이 최종 확정되면 정원 변경만 막습니다. 기존 정원을 유지하려면 해당 필드를 생략합니다.
+            마감 또는 일부 확정 상태만으로는 수정이 제한되지 않습니다.
+
+            커버 동작은 KEEP(기본값), REPLACE, DELETE 중 하나입니다. REPLACE에만 coverImage 파일을
+            함께 보냅니다. 파일의 디코딩, 업로드 또는 모임 정보 저장에 실패하면 변경 전체가 적용되지
+            않습니다. 수정 성공 응답은 본문 없는 204이며, 최신 값은 GET /api/meetings/{meetingId}로 조회합니다.
+            """, requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            required = true,
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                    encoding = @Encoding(name = "request", contentType = MediaType.APPLICATION_JSON_VALUE),
+                    examples = {
+                            @ExampleObject(name = "이름 변경 및 설명 삭제", value = """
+                                    {"request":{"name":"주말 모임","description":null}}
+                                    """),
+                            @ExampleObject(name = "커버와 정원 변경", description = "coverImage 파일 파트를 함께 보냅니다.", value = """
+                                    {"request":{"maxParticipants":5,"coverAction":"REPLACE"}}
+                                    """),
+                            @ExampleObject(name = "커버 삭제", value = """
+                                    {"request":{"coverAction":"DELETE"}}
+                                    """)
+                    })))
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "모임 수정 성공 (응답 본문 없음)", content = @Content),
+            @ApiResponse(responseCode = "400", description = "요청 파트, 필드 또는 파일 조합 오류", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "COMMON_INVALID_REQUEST", value = """
+                                    {"type":"urn:moyeo:problem:invalid-request","title":"잘못된 요청","status":400,"detail":"요청을 처리할 수 없습니다.","instance":"/api/meetings/17","code":"COMMON_INVALID_REQUEST"}
+                                    """),
+                            @ExampleObject(name = "COMMON_MALFORMED_REQUEST", value = """
+                                    {"type":"urn:moyeo:problem:malformed-request","title":"잘못된 요청 본문","status":400,"detail":"요청 본문을 읽을 수 없습니다.","instance":"/api/meetings/17","code":"COMMON_MALFORMED_REQUEST"}
+                                    """),
+                            @ExampleObject(name = "COMMON_MISSING_REQUIRED_VALUE", value = """
+                                    {"type":"urn:moyeo:problem:missing-required-value","title":"필수 요청값 누락","status":400,"detail":"필수 요청값이 누락되었습니다.","instance":"/api/meetings/17","code":"COMMON_MISSING_REQUIRED_VALUE"}
+                                    """),
+                            @ExampleObject(name = "COMMON_TYPE_MISMATCH", value = """
+                                    {"type":"urn:moyeo:problem:type-mismatch","title":"요청값 타입 불일치","status":400,"detail":"요청값의 타입이 올바르지 않습니다.","instance":"/api/meetings/abc","code":"COMMON_TYPE_MISMATCH"}
+                                    """),
+                            @ExampleObject(name = "COMMON_VALIDATION_FAILED", value = """
+                                    {"type":"urn:moyeo:problem:validation-failed","title":"요청 검증 실패","status":400,"detail":"요청 값이 올바르지 않습니다.","instance":"/api/meetings/17","code":"COMMON_VALIDATION_FAILED","errors":[{"field":"maxParticipants","reason":"must be greater than or equal to 2"}]}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "401", description = "인증 필요", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "AUTHENTICATION_REQUIRED", value = """
+                                    {"type":"urn:moyeo:problem:authentication-required","title":"Authentication required","status":401,"detail":"Authentication is required.","instance":"/api/meetings/17","code":"AUTHENTICATION_REQUIRED"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "403", description = "방장 권한 또는 닉네임 온보딩 필요", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "MEETING_UPDATE_FORBIDDEN", value = """
+                                    {"type":"urn:moyeo:problem:meeting-update-forbidden","title":"모임 수정 권한 없음","status":403,"detail":"모임 방장만 모임 정보를 수정할 수 있습니다.","instance":"/api/meetings/17","code":"MEETING_UPDATE_FORBIDDEN"}
+                                    """),
+                            @ExampleObject(name = "ONBOARDING_REQUIRED", value = """
+                                    {"type":"urn:moyeo:problem:onboarding-required","title":"Onboarding required","status":403,"detail":"Nickname onboarding must be completed first.","instance":"/api/meetings/17","code":"ONBOARDING_REQUIRED"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "404", description = "모임 없음", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "MEETING_NOT_FOUND", value = """
+                                    {"type":"urn:moyeo:problem:meeting-not-found","title":"모임 없음","status":404,"detail":"해당 모임을 찾을 수 없습니다.","instance":"/api/meetings/17","code":"MEETING_NOT_FOUND"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "409", description = "정원 변경 충돌", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "MEETING_CAPACITY_UPDATE_LOCKED", value = """
+                                    {"type":"urn:moyeo:problem:meeting-capacity-update-locked","title":"모임 정원 변경 불가","status":409,"detail":"정원이 찼거나 최종 확정된 모임은 최대 참여 인원을 변경할 수 없습니다.","instance":"/api/meetings/17","code":"MEETING_CAPACITY_UPDATE_LOCKED"}
+                                    """),
+                            @ExampleObject(name = "MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT", value = """
+                                    {"type":"urn:moyeo:problem:meeting-capacity-below-participant-count","title":"현재 참여 인원보다 작은 정원","status":409,"detail":"최대 참여 인원은 현재 참여 인원보다 작을 수 없습니다.","instance":"/api/meetings/17","code":"MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "413", description = "업로드 제한 초과", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "COMMON_PAYLOAD_TOO_LARGE", value = """
+                                    {"type":"urn:moyeo:problem:payload-too-large","title":"요청 크기 초과","status":413,"detail":"요청 데이터의 크기가 허용 범위를 초과했습니다.","instance":"/api/meetings/17","code":"COMMON_PAYLOAD_TOO_LARGE"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "415", description = "지원하지 않는 요청 또는 사진 형식", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "COMMON_UNSUPPORTED_MEDIA_TYPE", value = """
+                                    {"type":"urn:moyeo:problem:unsupported-media-type","title":"지원하지 않는 미디어 타입","status":415,"detail":"해당 Content-Type은 지원하지 않습니다.","instance":"/api/meetings/17","code":"COMMON_UNSUPPORTED_MEDIA_TYPE"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "500", description = "멀티파트 읽기 또는 서버 내부 오류", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "COMMON_INTERNAL_SERVER_ERROR", value = """
+                                    {"type":"urn:moyeo:problem:internal-server-error","title":"서버 오류","status":500,"detail":"서버 내부 오류가 발생했습니다.","instance":"/api/meetings/17","code":"COMMON_INTERNAL_SERVER_ERROR"}
+                                    """)
+                    })),
+            @ApiResponse(responseCode = "503", description = "커버 업로드 저장소 이용 불가", content = @Content(
+                    mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    examples = {
+                            @ExampleObject(name = "MEETING_COVER_IMAGE_UNAVAILABLE", value = """
+                                    {"type":"urn:moyeo:problem:meeting-cover-image-unavailable","title":"모임 커버 이미지 서비스 이용 불가","status":503,"detail":"모임 커버 이미지 서비스를 일시적으로 이용할 수 없습니다.","instance":"/api/meetings/17","code":"MEETING_COVER_IMAGE_UNAVAILABLE"}
+                                    """)
+                    }))
+    })
+    public void updateMeeting(
+            @Parameter(description = "수정할 모임 ID. 64비트 정수입니다.", example = "17") @PathVariable Long meetingId,
+            @Parameter(hidden = true) @CurrentMember AuthenticatedMember member,
+            @Valid @RequestPart("request") UpdateMeetingRequest request,
+            @Parameter(description = "REPLACE에만 사용하는 JPEG 또는 PNG 파일입니다. 최대 10MB, 13MP, 각 변 8,000px 이하입니다.")
+            @RequestPart(value = "coverImage", required = false) MultipartFile coverImage
+    ) {
+        coverApplicationService.updateMeeting(meetingId, member, request.toCommand(), coverImage);
     }
 
     @GetMapping("/invitations/{inviteCode}/members/me/participation")

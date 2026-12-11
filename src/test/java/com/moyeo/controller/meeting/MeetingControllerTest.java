@@ -27,6 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -170,6 +171,8 @@ class MeetingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.meetingId").value(meetingId))
                 .andExpect(jsonPath("$.hostNickname").value("hostmeet"))
+                .andExpect(jsonPath("$.maxParticipants").value(6))
+                .andExpect(jsonPath("$.participantCount").value(2))
                 .andExpect(jsonPath("$.participants.length()").value(2))
                 .andExpect(jsonPath("$.participants[0].userId").isNumber())
                 .andExpect(jsonPath("$.participants[1].userId").isNumber())
@@ -601,6 +604,221 @@ class MeetingControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(meetingCoverStorage).delete(anyString());
+    }
+
+    @Test
+    void updatesMeetingDetailsAndCoverTogether() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-cover", "updatehost");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6));
+        Long meetingId = getMeetingId(inviteCode);
+        String oldKey = "meeting-covers/update-old.jpg";
+        jdbcTemplate.update("update meetings set description = ?, cover_image_key = ? where id = ?", "old description", oldKey, meetingId);
+        var uploadedKey = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        mockMvc.perform(meetingUpdate(meetingId, token,
+                        """
+                        {"name":"새 모임","maxParticipants":5,"coverAction":"REPLACE"}
+                        """).file(new MockMultipartFile("coverImage", "new.png", MediaType.IMAGE_PNG_VALUE, pngImage())))
+                .andExpect(status().isNoContent());
+
+        verify(meetingCoverStorage).put(uploadedKey.capture(), any(byte[].class));
+        verify(meetingCoverStorage).delete(oldKey);
+        assertThat(jdbcTemplate.queryForObject("select cover_image_key from meetings where id = ?", String.class, meetingId))
+                .isEqualTo(uploadedKey.getValue());
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("새 모임"))
+                .andExpect(jsonPath("$.description").value("old description"))
+                .andExpect(jsonPath("$.maxParticipants").value(5))
+                .andExpect(jsonPath("$.coverImageUrl").isString());
+
+        mockMvc.perform(meetingUpdate(meetingId, token, """
+                        {"description":null,"coverAction":"DELETE"}
+                        """))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value(nullValue()))
+                .andExpect(jsonPath("$.coverImageUrl").value(nullValue()));
+        verify(meetingCoverStorage).delete(uploadedKey.getValue());
+    }
+
+    @Test
+    void meetingUpdateUploadFailurePreservesAllFields() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-failure", "updatehost");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6));
+        Long meetingId = getMeetingId(inviteCode);
+        String oldKey = "meeting-covers/update-failure.jpg";
+        jdbcTemplate.update("update meetings set description = ?, cover_image_key = ? where id = ?", "old description", oldKey, meetingId);
+        org.mockito.Mockito.doThrow(new com.moyeo.global.error.MoyeoException(
+                com.moyeo.service.meeting.MeetingCoverErrorCode.MEETING_COVER_IMAGE_UNAVAILABLE))
+                .when(meetingCoverStorage).put(any(String.class), any(byte[].class));
+
+        mockMvc.perform(meetingUpdate(meetingId, token, """
+                        {"name":"새 모임","description":null,"maxParticipants":5,"coverAction":"REPLACE"}
+                        """).file(new MockMultipartFile("coverImage", "new.png", MediaType.IMAGE_PNG_VALUE, pngImage())))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("MEETING_COVER_IMAGE_UNAVAILABLE"));
+        assertThat(jdbcTemplate.queryForMap("select name, description, max_participants, cover_image_key from meetings where id = ?", meetingId))
+                .containsEntry("name", "weekend-meeting").containsEntry("description", "old description")
+                .containsEntry("max_participants", 6).containsEntry("cover_image_key", oldKey);
+        verify(meetingCoverStorage, org.mockito.Mockito.never()).delete(oldKey);
+    }
+
+    @Test
+    void meetingUpdateRechecksCapacityAfterCoverUploadAndCleansUpOnRollback() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-race", "updatehost");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(2));
+        Long meetingId = getMeetingId(inviteCode);
+        var uploadedKey = org.mockito.ArgumentCaptor.forClass(String.class);
+        doAnswer(invocation -> {
+            joinGuest(inviteCode, "editrace");
+            return null;
+        }).when(meetingCoverStorage).put(anyString(), any(byte[].class));
+
+        mockMvc.perform(meetingUpdate(meetingId, token, """
+                        {"name":"새 모임","maxParticipants":3,"coverAction":"REPLACE"}
+                        """).file(new MockMultipartFile("coverImage", "new.png", MediaType.IMAGE_PNG_VALUE, pngImage())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_CAPACITY_UPDATE_LOCKED"));
+
+        verify(meetingCoverStorage).put(uploadedKey.capture(), any(byte[].class));
+        verify(meetingCoverStorage).delete(uploadedKey.getValue());
+        assertThat(jdbcTemplate.queryForMap("select name, max_participants, cover_image_key from meetings where id = ?", meetingId))
+                .containsEntry("name", "weekend-meeting").containsEntry("max_participants", 2).containsEntry("cover_image_key", null);
+    }
+
+    @Test
+    void meetingUpdateChecksHostCapacityAndFinalConfirmation() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-policy", "updatehost");
+        String outsider = signupAndGetAccessToken("update-meeting-outsider", "outsider");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6));
+        Long meetingId = getMeetingId(inviteCode);
+        joinGuest(inviteCode, "editone");
+        joinGuest(inviteCode, "edittwo");
+
+        mockMvc.perform(meetingUpdate(meetingId, outsider, "{\"name\":\"새 모임\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"maxParticipants\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_VALIDATION_FAILED"));
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"maxParticipants\":2}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT"));
+
+        mockMvc.perform(get("/api/meetings/invitations/{inviteCode}/view/places", inviteCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendationBasis").value("STRAIGHT_LINE_PREVIEW"));
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"maxParticipants\":3}"))
+                .andExpect(status().isNoContent());
+        assertThat(countRows("meeting_place_recommendation_snapshots", "meeting_id", meetingId)).isZero();
+        when(kakaoRouteClient.findShortestTravelTimeSeconds(any(), any(), any(), any(), any())).thenReturn(1_200L);
+        mockMvc.perform(get("/api/meetings/invitations/{inviteCode}/view/places", inviteCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendationBasis").value("ACTUAL_TRAVEL_TIME"));
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"maxParticipants\":6}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_CAPACITY_UPDATE_LOCKED"));
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"name\":\"정원 유지\"}"))
+                .andExpect(status().isNoContent());
+
+        String confirmedInvite = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6));
+        Long confirmedId = getMeetingId(confirmedInvite);
+        joinGuest(confirmedInvite, "editthree");
+        confirmMeeting(confirmedId, confirmedInvite, token);
+
+        mockMvc.perform(meetingUpdate(confirmedId, token, "{\"maxParticipants\":5}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MEETING_CAPACITY_UPDATE_LOCKED"));
+        mockMvc.perform(meetingUpdate(confirmedId, token, "{\"name\":\"확정 모임\"}"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void meetingUpdateAllowsCapacityChangeAfterDeadlineAndPartialConfirmation() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-partial", "updatehost");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6));
+        Long meetingId = getMeetingId(inviteCode);
+        joinGuest(inviteCode, "editlate");
+        jdbcTemplate.update("update meetings set deadline_at = ? where id = ?", java.time.LocalDateTime.now().minusHours(1), meetingId);
+        mockMvc.perform(post("/api/meetings/{meetingId}/schedule-confirmation", meetingId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scheduleDate\":\"2026-07-01\",\"startTime\":\"09:00\",\"endTime\":\"10:00\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"maxParticipants\":4}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxParticipants").value(4))
+                .andExpect(jsonPath("$.confirmedScheduleDate").value("2026-07-01"));
+    }
+
+    @Test
+    void meetingUpdateKeepsExistingCapacityOfOne() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-one", "updatehost");
+        String inviteCode = createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(2));
+        Long meetingId = getMeetingId(inviteCode);
+        joinGuest(inviteCode, "editguest");
+        mockMvc.perform(delete("/api/meetings/invitations/{inviteCode}/guests/{nickname}", inviteCode, "editguest"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"name\":\"혼자 남은 모임\"}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/meetings/{meetingId}", meetingId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("혼자 남은 모임"))
+                .andExpect(jsonPath("$.maxParticipants").value(1));
+    }
+
+    @Test
+    void meetingUpdateRejectsCoercedRequestValues() throws Exception {
+        String token = signupAndGetAccessToken("update-meeting-types", "updatehost");
+        Long meetingId = getMeetingId(createMeetingAndGetInviteCode(token, defaultCreateMeetingRequest(6)));
+        for (String request : List.of("{\"coverAction\":2}", "{\"maxParticipants\":2.9}",
+                "{\"name\":42}", "{\"description\":42}", "{\"maxParticipants\":null}")) {
+            mockMvc.perform(meetingUpdate(meetingId, token, request))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON_MALFORMED_REQUEST"));
+        }
+        mockMvc.perform(meetingUpdate(meetingId, token, "{\"name\":\"\\u001c\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_VALIDATION_FAILED"));
+    }
+
+    @Test
+    void swaggerDocumentsMeetingUpdateMultipartAndConflicts() throws Exception {
+        var docs = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        var op = docs.at("/paths/~1api~1meetings~1{meetingId}/patch");
+        var multipart = op.at("/requestBody/content/multipart~1form-data");
+        assertThat(op.at("/security/0/bearerAuth").isArray()).isTrue();
+        assertThat(multipart.at("/encoding/request/contentType").asText()).isEqualTo(MediaType.APPLICATION_JSON_VALUE);
+        assertThat(multipart.at("/schema/properties/request/$ref").asText()).isEqualTo("#/components/schemas/UpdateMeetingRequest");
+        assertThat(multipart.at("/schema/properties/coverImage/format").asText()).isEqualTo("binary");
+        assertThat(multipart.at("/examples/이름 변경 및 설명 삭제/value/request/description").isNull()).isTrue();
+        var properties = docs.at("/components/schemas/UpdateMeetingRequest/properties");
+        assertThat(properties.at("/name/type").asText()).isEqualTo("string");
+        assertThat(properties.at("/name/pattern").isMissingNode()).isTrue();
+        assertThat(properties.has("nameValid")).isFalse();
+        var description = properties.path("description");
+        assertThat(description.path("nullable").asBoolean() || description.path("type").toString().contains("\"null\"")).isTrue();
+        assertThat(op.at("/responses/204/content").isMissingNode()).isTrue();
+        assertThat(op.at("/responses/204/headers/X-Trace-Id/schema/format").asText()).isEqualTo("uuid");
+        var conflicts = op.at("/responses/409/content/application~1problem+json/examples");
+        for (String code : List.of("MEETING_CAPACITY_UPDATE_LOCKED", "MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT")) {
+            assertThat(conflicts.at("/" + code + "/value/code").asText()).isEqualTo(code);
+        }
+    }
+
+    private MockMultipartHttpServletRequestBuilder meetingUpdate(Long meetingId, String token, String request) {
+        var builder = multipart(HttpMethod.PATCH, "/api/meetings/{meetingId}", meetingId)
+                .file(new MockMultipartFile("request", "request.json", MediaType.APPLICATION_JSON_VALUE,
+                        request.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        builder.header("Authorization", "Bearer " + token);
+        return builder;
     }
 
     @Test
@@ -2482,6 +2700,30 @@ class MeetingControllerTest {
                         .put("detail", "필수 요청값이 누락되었습니다.")
                         .put("instance", "/api/meetings/42/cover-image")
                         .put("code", "COMMON_MISSING_REQUIRED_VALUE"));
+    }
+
+    @Test
+    void swaggerDocumentsMeetingDetailCounts() throws Exception {
+        var openApi = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        var schema = openApi.at("/components/schemas/MyMeetingDetailResponse");
+        var operation = openApi.at("/paths/~1api~1meetings~1{meetingId}/get");
+        var success = operation.at("/responses/200");
+        var json = success.at("/content/application~1json");
+        var example = json.at("/examples/모임 상세/value");
+
+        assertThat(operation.at("/security/0/bearerAuth").isArray()).isTrue();
+        assertThat(success.at("/headers/X-Trace-Id/schema/format").asText()).isEqualTo("uuid");
+        assertThat(json.at("/schema/$ref").asText()).isEqualTo("#/components/schemas/MyMeetingDetailResponse");
+        for (String field : List.of("maxParticipants", "participantCount")) {
+            assertThat(schema.path("required").toString()).contains("\"" + field + "\"");
+            assertThat(schema.at("/properties/" + field + "/type").asText()).isEqualTo("integer");
+            assertThat(example.path(field).isIntegralNumber()).isTrue();
+        }
+        assertThat(example.path("participantCount").asInt()).isEqualTo(example.path("participants").size());
+        assertThat(operation.at("/responses/404/content/application~1problem+json/examples/MEETING_NOT_FOUND/value/code").asText())
+                .isEqualTo("MEETING_NOT_FOUND");
     }
 
     @Test

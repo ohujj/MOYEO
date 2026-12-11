@@ -1,5 +1,7 @@
 package com.moyeo.service.meeting;
 
+import com.moyeo.global.error.CommonErrorCode;
+import com.moyeo.global.error.MoyeoException;
 import com.moyeo.service.member.AuthenticatedMember;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +52,26 @@ public class MeetingCoverApplicationService {
     public MeetingCoverStorage.CoverObject getCoverImage(String inviteCode) {
         String objectKey = meetingService.findCoverImageKey(inviteCode);
         return storage.get(objectKey);
+    }
+
+    public void updateMeeting(Long meetingId, AuthenticatedMember member, UpdateMeetingCommand command, MultipartFile coverImage) {
+        boolean replacingCover = command.coverAction() == UpdateMeetingCommand.CoverAction.REPLACE;
+        if (replacingCover ? coverImage == null || coverImage.isEmpty() : coverImage != null) {
+            throw new MoyeoException(CommonErrorCode.INVALID_REQUEST);
+        }
+        MeetingCoverUpload upload = null;
+        if (replacingCover) {
+            meetingService.validateUpdateAuthority(meetingId, member);
+            upload = upload(coverImage);
+        }
+        Long cleanupTaskId;
+        try {
+            cleanupTaskId = meetingService.updateMeeting(meetingId, member, command, upload);
+        } catch (RuntimeException exception) {
+            compensateConfirmedRollback(upload);
+            throw exception;
+        }
+        processCleanup(cleanupTaskId);
     }
 
     public MeetingCoverResult replaceCoverImage(Long meetingId, AuthenticatedMember member, MultipartFile coverImage) {

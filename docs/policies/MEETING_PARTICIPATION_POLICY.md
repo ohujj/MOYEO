@@ -146,6 +146,33 @@ general best practice into domain policy.
 - There is no separate post-creation host participation API. A successful creation
   returns `meetingId` and `inviteCode`.
 
+## Meeting Information Updates
+
+- Only the authenticated host may update the meeting name, description, maximum
+  participant count, and cover through `PATCH /api/meetings/{meetingId}`.
+  Name, description, and cover can change after the response deadline and
+  after partial or final confirmation.
+- Omitted name and description retain their stored values. An explicit null
+  or blank description removes it. Name and description use the creation
+  length limits.
+- Lock the meeting row for updates, then validate any capacity change against
+  the current participant count. A new capacity is 2 to 20, includes the host,
+  and cannot be less than the current count. A full or finally confirmed
+  meeting cannot change its capacity. A stored capacity of one is valid when
+  another field is edited without changing the capacity.
+- When an allowed capacity reduction makes a meeting full, the next place-view
+  request follows the existing actual-travel-time calculation rules.
+- The request is multipart with a required JSON `request` part and an image
+  file part only for cover replacement. The client holds changes until save.
+  Cover actions are keep, replace, and delete. Deleting an absent cover has
+  the same result as deleting an existing one.
+- Decode and upload a replacement before the database transaction. Recheck
+  host authority and capacity under the meeting lock and commit the basic
+  fields, cover key and old-key cleanup task together. An upload failure or
+  confirmed database rollback leaves the prior details and cover unchanged.
+  Use the existing compensation and orphan recovery for unused uploaded
+  objects and clean up the old key after commit.
+
 ## Meeting Participant Identity
 
 - Meeting participant nickname duplication is checked only among guest
@@ -514,8 +541,10 @@ The departure-place reverse-geocoding endpoint accepts a WGS84 latitude and long
   own photo endpoint under AUTH-004.
 - An authenticated host or member may retrieve a home-card meeting by
   `meetingId`. The detail response includes the meeting description, confirmed
-  schedule/place fields, and its participant list; exactly the linked current
-  user is marked with `isMe = true`. Non-participants receive
+  schedule/place fields, `maxParticipants`, `participantCount`, and its
+  participant list. Both counts include the host, and `participantCount` equals
+  the number of entries in the list. Exactly the linked current user is marked
+  with `isMe = true`. Non-participants receive
   `MEETING_NOT_FOUND` so the endpoint does not reveal another meeting.
 - TODO: After the MVP creation flow is stable, decide whether to remove the
   remaining fixed schedule/place fields and enum values or reintroduce a fixed

@@ -14,6 +14,10 @@ public record MyMeetingDetailResponse(
         @Schema(description = "모임 설명. 입력하지 않은 경우 null입니다.", nullable = true, types = {"string", "null"}) String description,
         @Schema(description = "커버 이미지 조회 API 경로. 없으면 null입니다.", nullable = true, types = {"string", "null"}) String coverImageUrl,
         @Schema(description = "모임장 닉네임", example = "moyeo1") String hostNickname,
+        @Schema(description = "최대 참여 인원. 방장을 포함합니다.", example = "5", requiredMode = Schema.RequiredMode.REQUIRED)
+        int maxParticipants,
+        @Schema(description = "현재 참여 인원. 방장을 포함하며 참여자 목록의 인원과 같습니다.", example = "2", requiredMode = Schema.RequiredMode.REQUIRED)
+        int participantCount,
         @Schema(description = "확정 일정 날짜. 일정이 아직 확정되지 않았거나 장소 전용 모임이면 null입니다.", nullable = true, types = {"string", "null"}) LocalDate confirmedScheduleDate,
         @Schema(description = "확정 시작 시간. 일정이 아직 확정되지 않았거나 DATE_ONLY 또는 장소 전용 모임이면 null입니다.", nullable = true, types = {"string", "null"}) LocalTime confirmedStartTime,
         @Schema(description = "확정 종료 시간. 일정이 아직 확정되지 않았거나 DATE_ONLY 또는 장소 전용 모임이면 null입니다.", nullable = true, types = {"string", "null"}) LocalTime confirmedEndTime,
@@ -24,6 +28,7 @@ public record MyMeetingDetailResponse(
     static MyMeetingDetailResponse from(MyMeetingDetailResult result) {
         return new MyMeetingDetailResponse(
                 result.meetingId(), result.name(), result.description(), result.coverImageUrl(), result.hostNickname(),
+                result.maxParticipants(), result.participantCount(),
                 result.confirmedScheduleDate(), result.confirmedStartTime(), result.confirmedEndTime(), result.confirmedPlaceName(),
                 result.participants().stream().map(Participant::from).toList()
         );

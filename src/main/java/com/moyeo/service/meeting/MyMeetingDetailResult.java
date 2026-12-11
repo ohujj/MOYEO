@@ -10,6 +10,8 @@ public record MyMeetingDetailResult(
         String description,
         String coverImageUrl,
         String hostNickname,
+        int maxParticipants,
+        int participantCount,
         LocalDate confirmedScheduleDate,
         LocalTime confirmedStartTime,
         LocalTime confirmedEndTime,

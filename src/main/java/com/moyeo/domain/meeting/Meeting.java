@@ -217,6 +217,12 @@ public class Meeting {
         return maxParticipants;
     }
 
+    public void updateDetails(String name, String description, int maxParticipants) {
+        this.name = name;
+        this.description = description;
+        this.maxParticipants = maxParticipants;
+    }
+
     public void decreaseMaxParticipants() {
         if (maxParticipants <= 1) {
             throw new IllegalStateException("Meeting capacity cannot be lower than one.");

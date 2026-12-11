@@ -7,6 +7,13 @@ import java.net.URI;
 
 public enum MeetingErrorCode implements ErrorCode {
 
+    MEETING_UPDATE_FORBIDDEN(HttpStatus.FORBIDDEN, "MEETING_UPDATE_FORBIDDEN", "meeting-update-forbidden",
+            "모임 수정 권한 없음", "모임 방장만 모임 정보를 수정할 수 있습니다."),
+    MEETING_CAPACITY_UPDATE_LOCKED(HttpStatus.CONFLICT, "MEETING_CAPACITY_UPDATE_LOCKED", "meeting-capacity-update-locked",
+            "모임 정원 변경 불가", "정원이 찼거나 최종 확정된 모임은 최대 참여 인원을 변경할 수 없습니다."),
+    MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT(HttpStatus.CONFLICT, "MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT", "meeting-capacity-below-participant-count",
+            "현재 참여 인원보다 작은 정원", "최대 참여 인원은 현재 참여 인원보다 작을 수 없습니다."),
+
     MEETING_CONFIRMATION_FORBIDDEN(HttpStatus.FORBIDDEN, "MEETING_CONFIRMATION_FORBIDDEN", "meeting-confirmation-forbidden", "Meeting confirmation forbidden", "Only the host can confirm the meeting."),
     MEETING_ALREADY_CONFIRMED(HttpStatus.CONFLICT, "MEETING_ALREADY_CONFIRMED", "meeting-already-confirmed", "Meeting already confirmed", "A confirmed meeting cannot be changed."),
     MEETING_CONFIRMATION_NOT_READY(HttpStatus.CONFLICT, "MEETING_CONFIRMATION_NOT_READY", "meeting-confirmation-not-ready", "Meeting confirmation not ready", "At least two active participants and valid candidates are required."),

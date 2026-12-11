@@ -164,6 +164,59 @@ public class MeetingService {
         validateCoverModificationAuthority(meeting, member);
     }
 
+    public void validateUpdateAuthority(Long meetingId, AuthenticatedMember member) {
+        Meeting meeting = meetingRepository.findById(meetingId)
+                .orElseThrow(() -> new MoyeoException(MeetingErrorCode.MEETING_NOT_FOUND));
+        validateUpdateAuthority(meeting, member);
+    }
+
+    @Transactional
+    public Long updateMeeting(Long meetingId, AuthenticatedMember member, UpdateMeetingCommand command, MeetingCoverUpload upload) {
+        if (upload != null) {
+            upload.trackTransactionCompletion();
+        }
+        findActiveUserForUpdate(member.userId());
+        Meeting meeting = meetingRepository.findByIdForUpdate(meetingId)
+                .orElseThrow(() -> new MoyeoException(MeetingErrorCode.MEETING_NOT_FOUND));
+        validateUpdateAuthority(meeting, member);
+        validateCapacityUpdate(meeting, command.maxParticipants());
+        meeting.updateDetails(
+                command.name() == null ? meeting.getName() : normalizeRequired(command.name()),
+                command.descriptionProvided() ? normalizeOptional(command.description()) : meeting.getDescription(),
+                command.maxParticipants() == null ? meeting.getMaxParticipants() : command.maxParticipants()
+        );
+        if (command.coverAction() == UpdateMeetingCommand.CoverAction.KEEP) {
+            return null;
+        }
+        Long cleanupTaskId = meetingCoverCleanupProcessor.createDeletionTask(meeting.getCoverImageKey());
+        if (upload == null) {
+            meeting.removeCoverImage();
+        } else {
+            meeting.changeCoverImageKey(upload.objectKey());
+        }
+        return cleanupTaskId;
+    }
+
+    private void validateUpdateAuthority(Meeting meeting, AuthenticatedMember member) {
+        if (!meeting.getHostUser().getId().equals(member.userId())) {
+            throw new MoyeoException(MeetingErrorCode.MEETING_UPDATE_FORBIDDEN);
+        }
+    }
+
+    private void validateCapacityUpdate(Meeting meeting, Integer requestedCapacity) {
+        if (requestedCapacity == null || requestedCapacity.equals(meeting.getMaxParticipants())) {
+            return;
+        }
+        long participantCount = meetingParticipantRepository.countByMeetingId(meeting.getId());
+        if (meeting.getStatus() == com.moyeo.domain.meeting.MeetingStatus.CONFIRMED
+                || participantCount >= meeting.getMaxParticipants()) {
+            throw new MoyeoException(MeetingErrorCode.MEETING_CAPACITY_UPDATE_LOCKED);
+        }
+        if (requestedCapacity < participantCount) {
+            throw new MoyeoException(MeetingErrorCode.MEETING_CAPACITY_BELOW_PARTICIPANT_COUNT);
+        }
+    }
+
     @Transactional
     public boolean attachInitialCover(Long meetingId, AuthenticatedMember member, MeetingCoverUpload upload) {
         upload.trackTransactionCompletion();
@@ -419,6 +472,8 @@ public class MeetingService {
                 meeting.getDescription(),
                 MeetingCoverUrl.from(meeting),
                 findHostParticipantNickname(meeting),
+                meeting.getMaxParticipants(),
+                participants.size(),
                 meeting.getConfirmedScheduleDate(),
                 meeting.getConfirmedStartTime(),
                 meeting.getConfirmedEndTime(),
